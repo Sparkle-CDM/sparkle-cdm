@@ -258,6 +258,7 @@ typedef OpenCDMError (*IsTypeSupportedFunc)(const char* keySystem,
 typedef SparkleCDMSystem* (*CreateSystemFunc)(const char* keySystem);
 typedef OpenCDMError (*DestructSystemFunc)(SparkleCDMSystem* system);
 typedef OpenCDMError (*DestructSessionFunc)(SparkleCDMSession* session);
+typedef OpenCDMError (*SetDecryptedFormatFunc)(SparkleCDMSystem*, GstStructure*);
 
 OpenCDMError opencdm_is_type_supported(const char keySystem[],
     const char mimeType[])
@@ -525,4 +526,20 @@ OpenCDMError opencdm_gstreamer_session_decrypt_buffer(struct OpenCDMSession* ses
     keyID = gst_value_get_buffer(value);
 
     return session->sprklSession()->decryptBuffer(buffer, caps, subSample, subSampleCount, IV, keyID);
+}
+
+OpenCDMError opencdm_gstreamer_set_decrypted_format(struct OpenCDMSystem* system, GstStructure* structure)
+{
+    GST_DEBUG("opencdm_gstreamer_set_decrypted_format: %p, %" GST_PTR_FORMAT, system, structure);
+    auto* module = moduleForSystem(system);
+    if (!module) {
+        return ERROR_FAIL;
+    }
+    SetDecryptedFormatFunc set_decrypted_format;
+    if (!g_module_symbol(module, "sprkl_cdm_set_decrypted_format",
+                         (gpointer*)&set_decrypted_format)) {
+        GST_ERROR("sprkl_cdm_set_decrypted_format function not found, %s", g_module_error());
+        return ERROR_FAIL;
+    }
+    return set_decrypted_format(system->sprklSystem(), structure);
 }

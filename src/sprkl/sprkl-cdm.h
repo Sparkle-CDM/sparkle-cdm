@@ -44,6 +44,7 @@ extern "C" {
 EXTERNAL SparkleCDMSystem* sprkl_cdm_create_system(const char keySystem[]);
 EXTERNAL OpenCDMError sprkl_cdm_destruct_system(SparkleCDMSystem*);
 EXTERNAL OpenCDMError sprkl_cdm_destruct_session(SparkleCDMSession*);
+EXTERNAL OpenCDMError sprkl_cdm_set_decrypted_format(SparkleCDMSystem*, GstStructure*);
 
 #ifdef __cplusplus
 }
