@@ -51,7 +51,7 @@ EXTERNAL OpenCDMError opencdm_gstreamer_session_decrypt(struct OpenCDMSession* s
 
 EXTERNAL OpenCDMError opencdm_gstreamer_session_decrypt_buffer(struct OpenCDMSession* session, GstBuffer* buffer, GstCaps* caps);
 
-EXTERNAL OpenCDMError opencdm_gstreamer_set_decrypted_format(struct OpenCDMSystem*, GstCaps*);
+EXTERNAL OpenCDMError opencdm_gstreamer_set_decrypted_format(struct OpenCDMSystem*, const GstCaps*, GstCaps**);
 
 #ifdef __cplusplus
 }
