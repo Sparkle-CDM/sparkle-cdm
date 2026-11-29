@@ -538,7 +538,7 @@ OpenCDMError opencdm_gstreamer_set_decrypted_format(struct OpenCDMSystem* system
     SetDecryptedFormatFunc set_decrypted_format;
     if (!g_module_symbol(module, "sprkl_cdm_set_decrypted_format",
                          (gpointer*)&set_decrypted_format)) {
-        GST_ERROR("sprkl_cdm_set_decrypted_format function not found, %s", g_module_error());
+        GST_TRACE("sprkl_cdm_set_decrypted_format function not found, %s", g_module_error());
         return ERROR_FAIL;
     }
     return set_decrypted_format(system->sprklSystem(), caps, result);
