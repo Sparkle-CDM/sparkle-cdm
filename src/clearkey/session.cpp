@@ -155,7 +155,8 @@ void CKCDMSession::processInitData()
     GString* payload = g_string_new_len(typ, 7);
     payload = g_string_append_len(payload, jsonData, len);
     g_autoptr(GBytes) payloadBytes = g_string_free_to_bytes(payload);
-    m_callbacks->process_challenge_callback(parent(), m_userData, nullptr, reinterpret_cast<const uint8_t*>(g_bytes_get_data(payloadBytes, nullptr)), g_bytes_get_size(payloadBytes));
+    if (m_callbacks && m_callbacks->process_challenge_callback)
+        m_callbacks->process_challenge_callback(parent(), m_userData, nullptr, reinterpret_cast<const uint8_t*>(g_bytes_get_data(payloadBytes, nullptr)), g_bytes_get_size(payloadBytes));
 }
 
 KeyStatus CKCDMSession::status(std::span<const uint8_t> keyId)
@@ -191,7 +192,8 @@ OpenCDMError CKCDMSession::update(std::span<const uint8_t> message)
     std::string response(message.begin(), message.end());
     if (response.find("kids") != std::string::npos && m_licenseType != Temporary) {
         m_keyStatusMap.clear();
-        m_callbacks->keys_updated_callback(parent(), m_userData);
+        if (m_callbacks && m_callbacks->keys_updated_callback)
+            m_callbacks->keys_updated_callback(parent(), m_userData);
         return ERROR_NONE;
     }
 
@@ -246,7 +248,8 @@ OpenCDMError CKCDMSession::update(std::span<const uint8_t> message)
         if (error->code == JSON_PARSER_ERROR_INVALID_DATA)
             return ERROR_FAIL;
     }
-    m_callbacks->keys_updated_callback(parent(), m_userData);
+    if (m_callbacks && m_callbacks->keys_updated_callback)
+        m_callbacks->keys_updated_callback(parent(), m_userData);
     return ERROR_NONE;
 }
 
@@ -262,7 +265,8 @@ void CKCDMSession::cacheKey(const gchar* keyID, const gchar* keyValue)
     std::string kid{ decodedKeyID, decodedKeyID + keyIDLen };
     std::string val{ decodedKeyValue, decodedKeyValue + keyValueLen };
     m_keyStatusMap.insert({ kid, { Usable, val } });
-    m_callbacks->key_update_callback(parent(), m_userData, decodedKeyID, keyIDLen);
+    if (m_callbacks && m_callbacks->key_update_callback)
+        m_callbacks->key_update_callback(parent(), m_userData, decodedKeyID, keyIDLen);
 }
 
 OpenCDMError CKCDMSession::remove()
