@@ -5,7 +5,8 @@
 #include <glib.h>
 #include <gmodule.h>
 #include <gst/gst.h>
-#include <unordered_set>
+#include <mutex>
+#include <unordered_map>
 
 #include "open_cdm_adapter.h"
 #include "sparkle-cdm-config.h"
@@ -24,10 +25,14 @@ struct OpenCDMSession {
     OpenCDMSession& operator=(const OpenCDMSession&) = delete;
 
     SparkleCDMSession* sprklSession() const { return m_sprklSession; }
+    SparkleCDMSession* takeSparkleCDMSession();
 
 private:
+    void unregisterFromSystem();
+
     OpenCDMSystem* m_system;
     SparkleCDMSession* m_sprklSession{ nullptr };
+    std::string m_registeredSessionId;
 };
 
 struct OpenCDMSystem {
@@ -46,40 +51,66 @@ struct OpenCDMSystem {
 
     OpenCDMSession* getSystemSession(std::span<const uint8_t> keyId)
     {
-        for (auto* session : m_sessions) {
-            if (session->sprklSession()->hasKeyId(keyId))
-                return session;
+        for (auto& it : m_sessions) {
+            if (it.second->sprklSession()->hasKeyId(keyId))
+                return it.second;
         }
         return nullptr;
     }
 
-    void registerSession(OpenCDMSession* session)
+    void registerSession(OpenCDMSession* session, const std::string& sessionId)
     {
-        m_sessions.insert(session);
+        if (!sessionId.empty())
+            m_sessions.insert({ sessionId, session });
     }
 
-    void unregisterSession(OpenCDMSession* session)
+    void unregisterSession(const std::string& sessionId)
     {
-        m_sessions.erase(session);
+        auto result = m_sessions.find(sessionId);
+        if (result != m_sessions.end())
+            m_sessions.erase(result);
     }
 
 private:
     std::string m_keySystem;
     SparkleCDMSystem* m_sprklSystem{ nullptr };
-    std::unordered_set<OpenCDMSession*> m_sessions;
+    std::unordered_map<std::string, OpenCDMSession*> m_sessions;
 };
 
 OpenCDMSession::OpenCDMSession(OpenCDMSystem* system, SparkleCDMSession* sprklSession)
     : m_system(system)
     , m_sprklSession(sprklSession)
+    , m_registeredSessionId(sprklSession ? sprklSession->getId() : std::string())
 {
-    m_system->registerSession(this);
-    m_sprklSession->setParent(this);
+    if (m_system)
+        m_system->registerSession(this, m_registeredSessionId);
+    if (m_sprklSession)
+        m_sprklSession->setParent(this);
 }
 
 OpenCDMSession::~OpenCDMSession()
 {
-    m_system->unregisterSession(this);
+    unregisterFromSystem();
+    if (m_sprklSession)
+        m_sprklSession->setParent(nullptr);
+}
+
+SparkleCDMSession* OpenCDMSession::takeSparkleCDMSession()
+{
+    unregisterFromSystem();
+    auto* sprklSession = m_sprklSession;
+    if (sprklSession)
+        sprklSession->setParent(nullptr);
+    m_sprklSession = nullptr;
+    return sprklSession;
+}
+
+void OpenCDMSession::unregisterFromSystem()
+{
+    if (!m_system || m_registeredSessionId.empty())
+        return;
+    m_system->unregisterSession(m_registeredSessionId);
+    m_registeredSessionId.clear();
 }
 
 namespace {
@@ -299,17 +330,25 @@ struct OpenCDMSystem* opencdm_create_system(const char keySystem[])
         return nullptr;
     }
 
-    auto system = new OpenCDMSystem(keySystem, create_system(keySystem));
+    auto* sprklSystem = create_system(keySystem);
+    if (!sprklSystem)
+        return nullptr;
+
+    auto system = new OpenCDMSystem(keySystem, sprklSystem);
     cacheSystem(system, module);
     return system;
 }
 
 OpenCDMError opencdm_destruct_system(struct OpenCDMSystem* system)
 {
+    if (!system)
+        return ERROR_INVALID_ACCESSOR;
+
     GST_DEBUG("opencdm_destruct_system: %p", system);
     auto* module = moduleForSystem(system);
     if (!module) {
         unregisterSystem(system);
+        delete system;
         return ERROR_NONE;
     }
     DestructSystemFunc destruct_system;
@@ -320,6 +359,7 @@ OpenCDMError opencdm_destruct_system(struct OpenCDMSystem* system)
     }
     auto result = destruct_system(system->sprklSystem());
     unregisterSystem(system);
+    delete system;
     return result;
 }
 
@@ -385,6 +425,10 @@ OpenCDMError opencdm_construct_session(
     void* userData, struct OpenCDMSession** session)
 {
     GST_DEBUG("opencdm_construct_session: %p", system);
+    if (!system || !session)
+        return ERROR_INVALID_ACCESSOR;
+
+    *session = nullptr;
     auto* module = moduleForSystem(system);
     if (!module)
         return ERROR_FAIL;
@@ -393,15 +437,21 @@ OpenCDMError opencdm_construct_session(
     std::span<const uint8_t> cdmData{ CDMData, CDMDataLength };
     SparkleCDMSession* sprklSession = nullptr;
     auto result = system->sprklSystem()->constructSession(licenseType, initDataType, init, cdmData, callbacks, userData, &sprklSession);
-    if (result == ERROR_NONE) {
-        *session = new OpenCDMSession(system, sprklSession);
-        cacheSession(*session, module);
-    }
-    return result;
+    if (result != ERROR_NONE)
+        return result;
+    if (!sprklSession)
+        return ERROR_FAIL;
+
+    *session = new OpenCDMSession(system, sprklSession);
+    cacheSession(*session, module);
+    return ERROR_NONE;
 }
 
 OpenCDMError opencdm_destruct_session(struct OpenCDMSession* session)
 {
+    if (!session)
+        return ERROR_INVALID_SESSION;
+
     GST_DEBUG("opencdm_destruct_session: %p", session);
     auto* module = moduleForSession(session);
     if (!module) {
@@ -416,8 +466,9 @@ OpenCDMError opencdm_destruct_session(struct OpenCDMSession* session)
         return ERROR_FAIL;
     }
     unregisterSession(session);
-    auto result = destruct_session(session->sprklSession());
+    auto* sprklSession = session->takeSparkleCDMSession();
     delete session;
+    auto result = destruct_session(sprklSession);
     return result;
 }
 
