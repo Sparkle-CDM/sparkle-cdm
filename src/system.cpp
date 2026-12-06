@@ -18,10 +18,10 @@ GST_DEBUG_CATEGORY(sparkle_cdm_debug_category);
 struct OpenCDMSession {
     OpenCDMSession(OpenCDMSystem* system, SparkleCDMSession* sprklSession);
     ~OpenCDMSession();
-    OpenCDMSession(const OpenCDMSession&) = default;
-    OpenCDMSession(OpenCDMSession&&) = default;
-    OpenCDMSession& operator=(OpenCDMSession&&) = default;
-    OpenCDMSession& operator=(const OpenCDMSession&) = default;
+    OpenCDMSession(const OpenCDMSession&) = delete;
+    OpenCDMSession(OpenCDMSession&&) = delete;
+    OpenCDMSession& operator=(OpenCDMSession&&) = delete;
+    OpenCDMSession& operator=(const OpenCDMSession&) = delete;
 
     SparkleCDMSession* sprklSession() const { return m_sprklSession; }
 
@@ -37,10 +37,10 @@ struct OpenCDMSystem {
     {
     }
     ~OpenCDMSystem() = default;
-    OpenCDMSystem(const OpenCDMSystem&) = default;
-    OpenCDMSystem(OpenCDMSystem&&) = default;
-    OpenCDMSystem& operator=(OpenCDMSystem&&) = default;
-    OpenCDMSystem& operator=(const OpenCDMSystem&) = default;
+    OpenCDMSystem(const OpenCDMSystem&) = delete;
+    OpenCDMSystem(OpenCDMSystem&&) = delete;
+    OpenCDMSystem& operator=(OpenCDMSystem&&) = delete;
+    OpenCDMSystem& operator=(const OpenCDMSystem&) = delete;
 
     SparkleCDMSystem* sprklSystem() const { return m_sprklSystem; }
 

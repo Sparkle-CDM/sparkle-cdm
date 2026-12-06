@@ -9,6 +9,13 @@
 
 class SparkleCDMSession {
 public:
+    SparkleCDMSession() = default;
+    virtual ~SparkleCDMSession() = default;
+    SparkleCDMSession(const SparkleCDMSession&) = delete;
+    SparkleCDMSession(SparkleCDMSession&&) = delete;
+    SparkleCDMSession& operator=(const SparkleCDMSession&) = delete;
+    SparkleCDMSession& operator=(SparkleCDMSession&&) = delete;
+
     virtual const std::string& getId() const = 0;
     virtual KeyStatus status(std::span<const uint8_t> keyId) = 0;
     virtual uint32_t hasKeyId(std::span<const uint8_t> keyId) = 0;
@@ -25,11 +32,18 @@ public:
     OpenCDMSession* parent() const { return m_parent; }
 
 private:
-    OpenCDMSession* m_parent;
+    OpenCDMSession* m_parent { nullptr };
 };
 
 class SparkleCDMSystem {
 public:
+    SparkleCDMSystem() = default;
+    virtual ~SparkleCDMSystem() = default;
+    SparkleCDMSystem(const SparkleCDMSystem&) = delete;
+    SparkleCDMSystem(SparkleCDMSystem&&) = delete;
+    SparkleCDMSystem& operator=(const SparkleCDMSystem&) = delete;
+    SparkleCDMSystem& operator=(SparkleCDMSystem&&) = delete;
+
     virtual OpenCDMBool supportsServerCertificate() = 0;
     virtual OpenCDMError setServerCertificate(std::span<const uint8_t> certificate) = 0;
     virtual OpenCDMError constructSession(const LicenseType, const char initDataType[], std::span<const uint8_t> initData, std::span<const uint8_t> cdmData, OpenCDMSessionCallbacks*, void*, SparkleCDMSession**) = 0;
