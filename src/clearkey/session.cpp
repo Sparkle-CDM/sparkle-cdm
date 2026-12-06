@@ -293,7 +293,13 @@ OpenCDMError CKCDMSession::destruct()
 
 OpenCDMError sprkl_cdm_destruct_session(SparkleCDMSession* session)
 {
-    return static_cast<CKCDMSession*>(session)->destruct();
+    auto* cdmSession = static_cast<CKCDMSession*>(session);
+    if (!cdmSession)
+        return ERROR_INVALID_SESSION;
+
+    auto result = cdmSession->destruct();
+    delete cdmSession;
+    return result;
 }
 
 OpenCDMError CKCDMSession::decrypt(GstBuffer* buffer, GstBuffer* subSample, const uint32_t subSampleCount, GstBuffer* IV, GstBuffer* keyID, uint32_t initWithLast15)
