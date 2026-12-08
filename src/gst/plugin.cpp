@@ -16,4 +16,4 @@ GST_PLUGIN_DEFINE (GST_VERSION_MAJOR,
     sprkl,
     "Sparkle-CDM",
     plugin_init,
-    PACKAGE_VERSION, "LGPL", "sparkle-cdm", "https://github.com/Sparkle-CDM")
+    PACKAGE_VERSION, "MIT", "sparkle-cdm", "https://github.com/Sparkle-CDM/sparkle-cdm")
