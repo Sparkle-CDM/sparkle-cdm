@@ -18,5 +18,10 @@ sources = [
   'system.cpp',
 ]
 
-shared_library('sparkle-cdm-clearkey', sources, dependencies: dependencies, install: true,
-               install_dir : get_option('prefix') / get_option('libdir') / 'sparkle-cdm')
+shared_library(
+  'sparkle-cdm-clearkey',
+  sources,
+  dependencies: dependencies,
+  install: true,
+  install_dir: get_option('prefix') / get_option('libdir') / 'sparkle-cdm',
+)
