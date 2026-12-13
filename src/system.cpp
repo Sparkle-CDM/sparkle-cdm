@@ -66,9 +66,7 @@ struct OpenCDMSystem {
 
     void unregisterSession(const std::string& sessionId)
     {
-        auto result = m_sessions.find(sessionId);
-        if (result != m_sessions.end())
-            m_sessions.erase(result);
+        m_sessions.erase(sessionId);
     }
 
 private:
