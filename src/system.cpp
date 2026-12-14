@@ -26,13 +26,28 @@ struct OpenCDMSession {
 
     SparkleCDMSession* sprklSession() const { return m_sprklSession; }
     SparkleCDMSession* takeSparkleCDMSession();
+    OpenCDMSystem* system() const { return m_system; }
 
 private:
+    friend struct OpenCDMSystem;
+
     void unregisterFromSystem();
+
+    OpenCDMSession* ref()
+    {
+        ++m_referenceCount;
+        return this;
+    }
+
+    bool deref()
+    {
+        return --m_referenceCount;
+    }
 
     OpenCDMSystem* m_system;
     SparkleCDMSession* m_sprklSession{ nullptr };
     std::string m_registeredSessionId;
+    uint32_t m_referenceCount { 1 };
 };
 
 struct OpenCDMSystem {
@@ -51,37 +66,91 @@ struct OpenCDMSystem {
 
     OpenCDMSession* getSystemSession(std::span<const uint8_t> keyId)
     {
+        std::lock_guard<std::recursive_mutex> locker(m_sessionsMutex);
         for (auto& it : m_sessions) {
             if (it.second->sprklSession()->hasKeyId(keyId))
-                return it.second;
+                return it.second->ref();
         }
         return nullptr;
     }
 
-    void registerSession(OpenCDMSession* session, const std::string& sessionId)
+    bool releaseSession(OpenCDMSession* session)
     {
-        if (!sessionId.empty())
-            m_sessions.insert({ sessionId, session });
+        std::lock_guard<std::recursive_mutex> locker(m_sessionsMutex);
+        if (session->deref())
+            return false;
+
+        const auto& sessionId = session->m_registeredSessionId;
+        auto result = m_sessions.find(sessionId);
+        if (result != m_sessions.end() && result->second == session)
+            m_sessions.erase(result);
+        session->m_registeredSessionId.clear();
+        return true;
+    }
+
+    bool registerSession(OpenCDMSession* session, const std::string& sessionId)
+    {
+        std::lock_guard<std::recursive_mutex> locker(m_sessionsMutex);
+        if (!session || sessionId.empty())
+            return false;
+        if (!m_sessions.insert({ sessionId, session }).second)
+            return false;
+        return true;
+    }
+
+    void retain()
+    {
+        std::lock_guard<std::recursive_mutex> locker(m_sessionsMutex);
+        ref();
     }
 
     void unregisterSession(const std::string& sessionId)
     {
+        std::lock_guard<std::recursive_mutex> locker(m_sessionsMutex);
         m_sessions.erase(sessionId);
     }
 
+    bool release()
+    {
+        std::lock_guard<std::recursive_mutex> locker(m_sessionsMutex);
+        return !deref();
+    }
+
 private:
+    OpenCDMSystem* ref()
+    {
+        ++m_referenceCount;
+        return this;
+    }
+
+    bool deref()
+    {
+        return --m_referenceCount;
+    }
+
     std::string m_keySystem;
     SparkleCDMSystem* m_sprklSystem{ nullptr };
+    uint32_t m_referenceCount { 1 };
+    mutable std::recursive_mutex m_sessionsMutex;
     std::unordered_map<std::string, OpenCDMSession*> m_sessions;
 };
+
+// Destroys the SparkleCDMSystem and the OpenCDMSystem wrapper. Must only be
+// called once the last reference to the OpenCDMSystem has been released.
+static OpenCDMError destroySystem(OpenCDMSystem* system);
 
 OpenCDMSession::OpenCDMSession(OpenCDMSystem* system, SparkleCDMSession* sprklSession)
     : m_system(system)
     , m_sprklSession(sprklSession)
     , m_registeredSessionId(sprklSession ? sprklSession->getId() : std::string())
 {
-    if (m_system)
-        m_system->registerSession(this, m_registeredSessionId);
+    if (m_system) {
+        // The session always keeps its system alive, whether or not it ends up
+        // registered in the system's session map.
+        m_system->retain();
+        if (!m_system->registerSession(this, m_registeredSessionId))
+            m_registeredSessionId.clear();
+    }
     if (m_sprklSession)
         m_sprklSession->setParent(this);
 }
@@ -91,6 +160,8 @@ OpenCDMSession::~OpenCDMSession()
     unregisterFromSystem();
     if (m_sprklSession)
         m_sprklSession->setParent(nullptr);
+    if (m_system && m_system->release())
+        destroySystem(m_system);
 }
 
 SparkleCDMSession* OpenCDMSession::takeSparkleCDMSession()
@@ -337,12 +408,8 @@ struct OpenCDMSystem* opencdm_create_system(const char keySystem[])
     return system;
 }
 
-OpenCDMError opencdm_destruct_system(struct OpenCDMSystem* system)
+static OpenCDMError destroySystem(OpenCDMSystem* system)
 {
-    if (!system)
-        return ERROR_INVALID_ACCESSOR;
-
-    GST_DEBUG("opencdm_destruct_system: %p", system);
     auto* module = moduleForSystem(system);
     if (!module) {
         unregisterSystem(system);
@@ -353,12 +420,28 @@ OpenCDMError opencdm_destruct_system(struct OpenCDMSystem* system)
     if (!g_module_symbol(module, "sprkl_cdm_destruct_system",
             (gpointer*)&destruct_system)) {
         GST_ERROR("sprkl_cdm_destruct_system function not found, %s", g_module_error());
+        unregisterSystem(system);
+        delete system;
         return ERROR_FAIL;
     }
     auto result = destruct_system(system->sprklSystem());
     unregisterSystem(system);
     delete system;
     return result;
+}
+
+OpenCDMError opencdm_destruct_system(struct OpenCDMSystem* system)
+{
+    if (!system)
+        return ERROR_INVALID_ACCESSOR;
+
+    GST_DEBUG("opencdm_destruct_system: %p", system);
+    // Sessions still alive keep the system (and its SparkleCDMSystem
+    // counterpart) around, the teardown happens when the last reference is
+    // released.
+    if (!system->release())
+        return ERROR_NONE;
+    return destroySystem(system);
 }
 
 OpenCDMError opencdm_system_supported_robustness(struct OpenCDMSystem* system, char*** robustness, uint16_t* count)
@@ -451,6 +534,11 @@ OpenCDMError opencdm_destruct_session(struct OpenCDMSession* session)
         return ERROR_INVALID_SESSION;
 
     GST_DEBUG("opencdm_destruct_session: %p", session);
+    if (auto* system = session->system()) {
+        if (!system->releaseSession(session))
+            return ERROR_NONE;
+    }
+
     auto* module = moduleForSession(session);
     if (!module) {
         unregisterSession(session);
@@ -461,12 +549,16 @@ OpenCDMError opencdm_destruct_session(struct OpenCDMSession* session)
     if (!g_module_symbol(module, "sprkl_cdm_destruct_session",
             (gpointer*)&destruct_session)) {
         GST_ERROR("sprkl_cdm_destruct_session function not found in %p module: %s", module, g_module_error());
+        unregisterSession(session);
+        delete session;
         return ERROR_FAIL;
     }
     unregisterSession(session);
     auto* sprklSession = session->takeSparkleCDMSession();
-    delete session;
+    // Destruct the SparkleCDMSession before dropping the session wrapper, which
+    // may release the last reference to the system.
     auto result = destruct_session(sprklSession);
+    delete session;
     return result;
 }
 
