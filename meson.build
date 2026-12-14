@@ -1,7 +1,7 @@
 project(
   'sparkle-cdm',
   ['c', 'cpp'],
-  version: '2026.6',
+  version: '2026.7',
   meson_version: '>= 0.58',
   default_options: [
     'warning_level=2',
